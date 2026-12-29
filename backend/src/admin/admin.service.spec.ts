@@ -12,8 +12,7 @@ async function setup(env: Record<string, string>) {
   let row: Admin | null = null;
   const admins = {
     delete: jest.fn(),
-    create: (a: Admin) => a,
-    save: jest.fn((a: Admin) => Promise.resolve((row = { ...a, id: 1 }))),
+    upsert: jest.fn((a: Admin) => Promise.resolve((row = { ...a, id: 1 }))),
     findOne: ({ where }: { where: { username: string } }) =>
       Promise.resolve(row?.username === where.username ? row : null),
   };
@@ -56,7 +55,7 @@ describe('AdminService', () => {
     'stays off without a usable password (%j)',
     async (badEnv) => {
       const { service, admins } = await setup(badEnv);
-      expect(admins.save).not.toHaveBeenCalled();
+      expect(admins.upsert).not.toHaveBeenCalled();
       await expect(service.login(good)).rejects.toMatchObject({ status: 503 });
     },
   );

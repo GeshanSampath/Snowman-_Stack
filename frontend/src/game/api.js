@@ -1,6 +1,6 @@
 // When hosted, the backend has its own address. Everywhere else /api is forwarded to it.
 const HOST = import.meta.env.VITE_API_HOST;
-export const API_URL = HOST ? `https://${HOST}` : "/api";
+export const API_URL = HOST ? `https://${HOST}/api` : "/api";
 
 const WAKE_LIMIT_MS = 100_000;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));

@@ -49,12 +49,13 @@ export class AdminService implements OnModuleInit {
     }
 
     await this.admins.delete({ username: Not(username) });
-    const admin =
-      (await this.admins.findOne({ where: { username } })) ??
-      this.admins.create({ username, passwordHash: '' });
-    if (!(await verifyPassword(password, admin.passwordHash))) {
-      admin.passwordHash = await hashPassword(password);
-      await this.admins.save(admin);
+    const admin = await this.admins.findOne({ where: { username } });
+    if (!admin || !(await verifyPassword(password, admin.passwordHash))) {
+      // An upsert, because several servers can start at the same moment
+      await this.admins.upsert(
+        { username, passwordHash: await hashPassword(password) },
+        ['username'],
+      );
     }
     this.enabled = true;
   }

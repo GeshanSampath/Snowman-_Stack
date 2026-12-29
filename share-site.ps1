@@ -83,7 +83,7 @@ if (-not (Test-Port 3000)) {
   $until = (Get-Date).AddSeconds(90)
   while (-not (Test-Port 3000) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 1 }
 }
-if (-not (Test-Backend 'http://127.0.0.1:3000/user/login')) {
+if (-not (Test-Backend 'http://127.0.0.1:3000/api/user/login')) {
   Stop-WithMessage "This game's backend is not answering on port 3000. Check that MySQL is running and no other project is using the port."
 }
 
