@@ -1,76 +1,76 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { User } from './user.entity';
+import { PLAYER_AUDIENCE } from '../auth/token.module';
 import { LoginDto } from './dto/login.dto';
 import { UpdateScoreDto } from './dto/update-score.dto';
-import { SubmitScoreDto } from './dto/submit-score.dto'; 
+import { User } from './user.entity';
 
 @Injectable()
 export class UserService {
   constructor(
     @InjectRepository(User)
-    private usersRepository: Repository<User>,
+    private readonly users: Repository<User>,
+    private readonly jwt: JwtService,
   ) {}
 
+  /** Finds or creates the player, and returns a token that allows saving their score. */
+  async login({ name, phone }: LoginDto) {
+    const user =
+      (await this.users.findOne({ where: { phone } })) ??
+      this.users.create({ phone, score: 0, timeTaken: 0 });
+    user.name = name;
+    user.client = 'Dummy Client';
+    const { id } = await this.users.save(user);
 
-  async login(dto: LoginDto): Promise<User> {
-    const existingUser = await this.usersRepository.findOne({ 
-      where: { phone: dto.phone } 
-    });
-
-    if (existingUser) {
-   
-      existingUser.name = dto.name;
-      existingUser.score = 0;       
-      existingUser.timeTaken = 0;   
-      existingUser.client = 'Dummy Client'; 
-      
-      return this.usersRepository.save(existingUser);
-    }
-
-    const newUser = this.usersRepository.create({
-      name: dto.name,
-      phone: dto.phone,
-      client: 'Dummy Client', 
-      score: 0,
-      timeTaken: 0,
-    });
-
-    return this.usersRepository.save(newUser);
+    const token = await this.jwt.signAsync(
+      { sub: id },
+      { audience: PLAYER_AUDIENCE, expiresIn: '1h' },
+    );
+    return { id, token };
   }
 
-
-  async updateScore(id: number, dto: UpdateScoreDto): Promise<void> {
-    await this.usersRepository.update(id, {
-      score: dto.score,
-      timeTaken: dto.timeTaken,
-    });
-  }
-
-
-
-  async submitGame(dto: SubmitScoreDto): Promise<User> {
-  
-    const existingUser = await this.usersRepository.findOne({ 
-        where: { phone: dto.phone } 
-    });
-
-    if (existingUser) {
-        existingUser.score = dto.score;
-        existingUser.timeTaken = dto.timeTaken;
-        existingUser.client = 'Dummy Client';
-        return this.usersRepository.save(existingUser);
+  /** Saves the result if it beats the player's best. */
+  async finish(
+    id: number,
+    token: string | undefined,
+    { score, timeTaken }: UpdateScoreDto,
+  ): Promise<void> {
+    const startedAt = await this.verifyPlayer(id, token);
+    // One second of slack, because the token's time is in whole seconds
+    if (timeTaken > Date.now() / 1000 - startedAt + 1) {
+      throw new BadRequestException('Time is longer than the game lasted');
     }
 
-    const newUser = this.usersRepository.create({
-      name: dto.name,
-      phone: dto.phone,
-      client: 'Dummy Client', 
-      score: dto.score,
-      timeTaken: dto.timeTaken,
-    });
-    
-    return this.usersRepository.save(newUser);
+    // A single statement, so two results arriving together cannot undo each other
+    await this.users
+      .createQueryBuilder()
+      .update()
+      .set({ score, timeTaken })
+      .where('id = :id', { id })
+      .andWhere(
+        '(score < :score OR (score = :score AND timeTaken > :timeTaken))',
+        { score, timeTaken },
+      )
+      .execute();
+  }
+
+  private async verifyPlayer(id: number, token?: string): Promise<number> {
+    if (!token) throw new UnauthorizedException();
+    let payload: { sub: number; iat: number };
+    try {
+      payload = await this.jwt.verifyAsync(token, {
+        audience: PLAYER_AUDIENCE,
+      });
+    } catch {
+      throw new UnauthorizedException();
+    }
+    if (payload.sub !== id) throw new UnauthorizedException();
+    return payload.iat;
   }
 }

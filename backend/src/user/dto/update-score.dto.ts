@@ -1,9 +1,16 @@
-import { IsNumber } from 'class-validator';
+import { IsInt, Max, Min } from 'class-validator';
+
+export const MAX_SCORE = 100;
+export const GAME_SECONDS = 120;
 
 export class UpdateScoreDto {
-  @IsNumber()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_SCORE)
   score: number;
 
-  @IsNumber()
+  @IsInt()
+  @Min(0)
+  @Max(GAME_SECONDS)
   timeTaken: number;
 }

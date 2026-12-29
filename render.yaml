@@ -1,0 +1,53 @@
+# Free hosting on Render: https://render.com/docs/blueprint-spec
+# The values marked "sync: false" are typed into Render, never into this file.
+services:
+  - type: web
+    name: snowman-stack-api
+    runtime: node
+    plan: free
+    region: singapore
+    rootDir: backend
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm run start:prod
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22.21.1
+      - key: DATABASE_HOST
+        sync: false
+      - key: DATABASE_PORT
+        value: 4000
+      - key: DATABASE_USER
+        sync: false
+      - key: DATABASE_PASSWORD
+        sync: false
+      - key: DATABASE_NAME
+        value: snowman
+      - key: DATABASE_SSL
+        value: "true"
+      - key: ADMIN_USERNAME
+        value: admin
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+
+  - type: web
+    name: snowman-stack
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci --include=dev && npm run build
+    staticPublishPath: ./dist
+    envVars:
+      - key: NODE_VERSION
+        value: 22.21.1
+      - key: VITE_API_HOST
+        fromService:
+          name: snowman-stack-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_HOSTNAME
+    routes:
+      # Lets /admin be opened directly
+      - type: rewrite
+        source: /*
+        destination: /index.html

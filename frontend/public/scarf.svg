@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 150">
+  <defs>
+    <pattern id="knit" width="8" height="8" patternUnits="userSpaceOnUse">
+      <path d="M0 1l4 4 4-4M0 5l4 4 4-4" fill="none" stroke="#7d0f13" stroke-width="1.3" opacity=".55"/>
+    </pattern>
+    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5c090c" stop-opacity=".55"/>
+      <stop offset=".35" stop-color="#fff" stop-opacity=".12"/>
+      <stop offset="1" stop-color="#5c090c" stop-opacity=".5"/>
+    </linearGradient>
+  </defs>
+  <path d="M164 38l34 -6c8 32 12 62 11 98l-36 4c1-36-2-66-9-96z" fill="#c01f22"/>
+  <path d="M164 38l34 -6c8 32 12 62 11 98l-36 4c1-36-2-66-9-96z" fill="url(#knit)"/>
+  <path d="M164 38l34 -6c8 32 12 62 11 98l-36 4c1-36-2-66-9-96z" fill="url(#shade)"/>
+  <path d="M14 14C60 46 180 46 226 14c10 10 12 26 4 36C180 84 60 84 10 50 2 40 4 24 14 14z" fill="#c01f22"/>
+  <path d="M14 14C60 46 180 46 226 14c10 10 12 26 4 36C180 84 60 84 10 50 2 40 4 24 14 14z" fill="url(#knit)"/>
+  <path d="M14 14C60 46 180 46 226 14c10 10 12 26 4 36C180 84 60 84 10 50 2 40 4 24 14 14z" fill="url(#shade)"/>
+  <path d="M176 133v13M183 132v14M190 131v14M197 131v13M204 130v13" stroke="#a9191c" stroke-width="4" stroke-linecap="round"/>
+</svg>

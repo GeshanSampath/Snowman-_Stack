@@ -1,0 +1,72 @@
+.admin {
+  --night: #16305f;
+  --line: #c3d3e6;
+  --field: #6d8fb8;
+  --ribbon: #c01f22;
+  --ribbon-deep: #8a1216;
+
+  min-height: 100vh;
+  padding: 2rem clamp(1rem, 5vw, 4rem);
+  color: var(--night);
+  background: #eef4fb;
+  font-family: "Grandstander Variable", system-ui, sans-serif;
+}
+
+.admin h1 { font-size: 2.25rem; font-weight: 800; line-height: 1.1; }
+
+.admin input {
+  padding: 0.65rem 0.9rem 0.55rem;
+  background: #fff;
+  border: 2px solid var(--field);
+  border-radius: 10px;
+}
+
+.admin input::placeholder { color: #5b7596; }
+
+.admin button {
+  padding: 0.7rem 1.25rem 0.55rem;
+  font-weight: 700;
+  border: 2px solid var(--night);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.admin button:hover:not(:disabled) { background: #dbe7f5; }
+.admin button:disabled { opacity: 0.55; cursor: default; }
+.admin :is(button, input):focus-visible { outline: 3px solid var(--night); outline-offset: 2px; }
+
+.admin button.admin__primary { color: #fff; background: var(--ribbon); border-color: var(--ribbon); }
+.admin button.admin__primary:hover:not(:disabled) { background: var(--ribbon-deep); }
+
+.admin__error { margin-block: 0.5rem 1rem; font-weight: 600; color: var(--ribbon-deep); }
+
+/* Login */
+.admin--login { display: grid; place-items: center; background: url("/bg.webp") center / cover; }
+
+.admin__login {
+  width: 100%;
+  max-width: 400px;
+  padding: 2.25rem 2rem;
+  display: flex;
+  flex-direction: column;
+  background: #f8fbff;
+  border-radius: 20px;
+}
+
+.admin__login h1 { margin-bottom: 1.5rem; font-size: 1.75rem; }
+.admin__login label { margin-bottom: 0.3rem; font-weight: 700; }
+.admin__login input { margin-bottom: 1rem; }
+
+/* Players */
+.admin__header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.admin__tools { margin-top: 1.5rem; display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.admin__tools input { flex: 1 1 240px; max-width: 420px; }
+.admin__count { margin-block: 1.25rem 0.5rem; font-weight: 600; }
+
+.admin__table { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.admin__table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.admin__table :is(th, td) { padding: 0.75rem 1rem 0.65rem; text-align: left; white-space: nowrap; }
+.admin__table td:first-child { max-width: 20rem; overflow: hidden; text-overflow: ellipsis; }
+.admin__table th { font-weight: 700; background: #dbe7f5; }
+.admin__table tbody tr + tr { border-top: 1px solid var(--line); }
+.admin__table .is-number { text-align: right; }

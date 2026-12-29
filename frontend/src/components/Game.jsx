@@ -1,6 +1,12 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Snowfall from "../components/Snowfall";
 import HandDetector from "../components/HandDetector";
+import StartScreen from "./StartScreen";
+import "./Game.css";
+import { login, saveScore, wakeServer } from "../game/api";
+import { getLayout, TOTAL_PIECES } from "../game/layout";
+
+const readViewport = () => ({ width: window.innerWidth, height: window.innerHeight });
 
 export default function Game() {
   // --- GAME STATES ---
@@ -9,11 +15,15 @@ export default function Game() {
   
   // --- USER DATA STATE ---
   const [userDetails, setUserDetails] = useState({ name: "", phone: "" });
-  const [userId, setUserId] = useState(null);
+  const [player, setPlayer] = useState(null); // { id, token }
+  const [startStatus, setStartStatus] = useState("idle"); // idle, starting, waking
   const [loginError, setLoginError] = useState("");
 
   // --- GAMEPLAY STATES ---
+  const [viewport, setViewport] = useState(readViewport);
+  const layout = useMemo(() => getLayout(viewport.width, viewport.height), [viewport]);
   const [objects, setObjects] = useState([]);
+  const [camera, setCamera] = useState("loading"); // loading, ready, error
   const [stack, setStack] = useState([]);
   const [timeLeft, setTimeLeft] = useState(120);
   const [cursor, setCursor] = useState({ x: 0, y: 0, isPinching: false });
@@ -31,58 +41,28 @@ export default function Game() {
 
   // --- SCORING CONSTANTS ---
   const MARKS_PER_PART = 10; 
-  const BASE = Math.min(window.innerWidth, window.innerHeight);
-  const centerX = window.innerWidth / 2;
-  const baseY = window.innerHeight - (BASE * 0.2); 
 
-  // --- SNOWMAN STRUCTURE ---
-  const snowmanStructure = [
-    { type: "snowball-base", x: centerX, y: baseY, r: BASE * 0.13, z: 1 },
-    { type: "hand-left", x: centerX - (BASE * 0.13), y: baseY - (BASE * 0.16), r: BASE * 0.08, z: 1 },
-    { type: "hand-right", x: centerX + (BASE * 0.13), y: baseY - (BASE * 0.16), r: BASE * 0.08, z: 1 },
-    { type: "snowball-middle", x: centerX, y: baseY - (BASE * 0.16), r: BASE * 0.10, z: 2 },
-    { type: "scarf", x: centerX - (BASE * 0.02), y: baseY - (BASE * 0.18), r: BASE * 0.09, z: 5 },
-    { type: "snowball-head", x: centerX, y: baseY - (BASE * 0.29), r: BASE * 0.075, z: 4 },
-    { type: "mouth", x: centerX, y: baseY - (BASE * 0.26), r: BASE * 0.05, z: 6 },
-    { type: "eyes", x: centerX, y: baseY - (BASE * 0.31), r: BASE * 0.06, z: 6 },
-    { type: "carrot", x: centerX + (BASE * 0.01), y: baseY - (BASE * 0.28), r: BASE * 0.05, z: 6 },
-    { type: "hat", x: centerX, y: baseY - (BASE * 0.38), r: BASE * 0.09, z: 6 },
-  ];
+  // A free server sleeps when unused, so wake it while the player fills in the form
+  useEffect(() => { wakeServer().catch(() => {}); }, []);
 
   // --- INITIALIZATION ---
   useEffect(() => {
-    const snowballs = [
-      { id: 1, type: "snowball-base", img: "/snowball.png", r: BASE * 0.13 },
-      { id: 2, type: "snowball-middle", img: "/snowball.png", r: BASE * 0.10 },
-      { id: 3, type: "snowball-head", img: "/snowball.png", r: BASE * 0.075 },
-    ];
-    
-    const accessories = [
-      { id: 100, type: "carrot", img: "/carrot.png", r: BASE * 0.05 },
-      { id: 101, type: "eyes", img: "/eyes.png", r: BASE * 0.06 },
-      { id: 102, type: "mouth", img: "/mouth.png", r: BASE * 0.05 },
-      { id: 103, type: "hat", img: "/hat.png", r: BASE * 0.09 },
-      { id: 104, type: "hand-left", img: "/hand-left.png", r: BASE * 0.08 },
-      { id: 105, type: "hand-right", img: "/hand-right.png", r: BASE * 0.08 },
-      { id: 106, type: "scarf", img: "/scarf.png", r: BASE * 0.09 },
-    ];
-
-    let items = [];
-    const leftX = 120;
-    const spacingLeft = (window.innerHeight - 100) / snowballs.length;
-    snowballs.forEach((sb, index) => {
-      items.push({ ...sb, x: leftX, y: 100 + (index * spacingLeft), locked: false });
-    });
-
-    const rightX = window.innerWidth - 120;
-    const spacingRight = (window.innerHeight - 100) / accessories.length;
-    accessories.forEach((acc, index) => {
-      items.push({ ...acc, x: rightX, y: 80 + (index * spacingRight), locked: false });
-    });
-
-    setObjects(items);
-    objectsRef.current = items;
+    const onResize = () => setViewport(readViewport());
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
   }, []);
+
+  // Put the pieces that are not on the snowman in their starting places,
+  // again whenever the screen size changes (rotation, on-screen keyboard)
+  useEffect(() => {
+    const placed = new Set(stackRef.current.map((s) => s.type));
+    const items = layout.pieces
+      .filter((p) => !placed.has(p.type))
+      .map((p) => ({ id: p.type, type: p.type, img: p.img, r: p.r, ...p.home }));
+    heldRef.current = null;
+    objectsRef.current = items;
+    setObjects(items);
+  }, [layout]);
 
   useEffect(() => { objectsRef.current = objects; }, [objects]);
   useEffect(() => { stackRef.current = stack; }, [stack]);
@@ -90,17 +70,15 @@ export default function Game() {
   // --- WIN CONDITION ---
   useEffect(() => {
     if (stack.length === 0) return;
-    const allPlaced = snowmanStructure.every((target) => 
-      stack.find((s) => s.type === target.type)
-    );
-    if (allPlaced && !gameFinished) {
+    if (stack.length === TOTAL_PIECES && !gameFinished) {
       handleGameOver(true);
     }
   }, [stack]);
 
   // --- TIMER ---
   useEffect(() => {
-    if (!hasStarted || gameFinished) return; 
+    // The clock waits until hand tracking works, so slow connections lose no time
+    if (!hasStarted || gameFinished || camera !== "ready") return; 
 
     const timer = setInterval(() => {
       setTimeLeft((t) => {
@@ -113,7 +91,7 @@ export default function Game() {
       });
     }, 1000);
     return () => clearInterval(timer);
-  }, [hasStarted, gameFinished]);
+  }, [hasStarted, gameFinished, camera]);
 
   // --- AUTOMATIC REDIRECT LOGIC ---
   useEffect(() => {
@@ -155,7 +133,6 @@ export default function Game() {
       let nearest = null;
       let minD = Infinity;
       for (const o of objectsRef.current) {
-        if (o.locked) continue;
         const d = Math.hypot(pointer.x - o.x, pointer.y - o.y);
         if (d < o.r + 60 && d < minD) {
           minD = d;
@@ -198,15 +175,11 @@ export default function Game() {
     const heldObj = objectsRef.current.find((o) => o.id === id);
     if (!heldObj) return;
 
-    const target = snowmanStructure.find((s) => s.type === heldObj.type);
-    if (!target) return;
+    const { target } = layout.pieces.find((p) => p.type === heldObj.type);
+    const dist = Math.hypot(target.x - heldObj.x, target.y - heldObj.y);
 
-    const dx = target.x - heldObj.x;
-    const dy = target.y - heldObj.y;
-    const dist = Math.hypot(dx, dy);
-
-    if (dist < 150) {
-      setStack((prev) => [...prev, { ...heldObj, x: target.x, y: target.y, locked: true }]);
+    if (dist < layout.dropDistance) {
+      setStack((prev) => [...prev, { type: heldObj.type }]);
       setObjects((prev) => prev.filter((o) => o.id !== id));
     }
   };
@@ -218,27 +191,18 @@ export default function Game() {
 
     if (!userDetails.name || !userDetails.phone) return;
 
+    // Only mention the wait when there is one
+    setStartStatus("starting");
+    const slow = setTimeout(() => setStartStatus("waking"), 2500);
     try {
-      const response = await fetch("http://localhost:3000/user/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            name: userDetails.name,
-            phone: userDetails.phone
-        })
-      });
-
-      if (!response.ok) {
-        throw new Error("Login failed");
-      }
-
-      const data = await response.json();
-      setUserId(data.id); 
+      setPlayer(await login(userDetails));
       setHasStarted(true); 
-
     } catch (err) {
       console.error(err);
-      setLoginError("Could not start game. Check connection.");
+      setLoginError("The game couldn't start. Check your connection, then try again.");
+    } finally {
+      clearTimeout(slow);
+      setStartStatus("idle");
     }
   };
 
@@ -248,7 +212,7 @@ export default function Game() {
     setGameFinished(true);
 
     const partsCount = stackRef.current.length;
-    const totalParts = snowmanStructure.length;
+    const totalParts = TOTAL_PIECES;
     const finalScore = partsCount * MARKS_PER_PART; 
     
     setModalStats({
@@ -262,25 +226,13 @@ export default function Game() {
 
   // --- STEP 2: FINISH (UPDATE SCORE) ---
   const submitScore = async () => {
-    if (!userId || !modalStats) return;
+    if (!player || !modalStats) return;
 
     setIsSubmitting(true);
 
     try {
-      const response = await fetch(`http://localhost:3000/user/${userId}/finish`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          score: modalStats.score,
-          timeTaken: modalStats.timeTaken
-        })
-      });
-
-      if (response.ok) {
-        setSubmitStatus("success");
-      } else {
-        setSubmitStatus("error");
-      }
+      await saveScore(player, modalStats);
+      setSubmitStatus("success");
     } catch (error) {
       console.error(error);
       setSubmitStatus("error");
@@ -290,89 +242,77 @@ export default function Game() {
   };
 
   return (
-    <div className="w-full h-screen relative overflow-hidden" style={{ backgroundImage: "url('/bg.png')", backgroundSize: "cover", backgroundPosition: "center" }}>
+    <div className="game">
       <Snowfall />
 
-      {/* --- HUD (CENTERED) --- */}
+      {/* --- HUD --- */}
       {hasStarted && (
-        <div className="absolute top-6 left-1/2 -translate-x-1/2 flex items-center gap-8 z-50 pointer-events-none">
-          
-          {/* Time */}
-          <div className="bg-white/10 backdrop-blur-md border border-white/20 px-6 py-3 rounded-2xl shadow-xl flex flex-col items-center">
-             <span className="text-white text-xs font-bold uppercase tracking-widest opacity-80">Time</span>
-             <span className={`text-4xl font-black ${timeLeft < 10 ? 'text-red-400' : 'text-white'}`}>
-                {timeLeft}s
-             </span>
+        <div className="game__hud">
+          <div>
+            <span>Time</span>
+            <strong className={timeLeft < 10 ? "is-low" : ""}>{timeLeft}s</strong>
           </div>
-
-          {/* Score */}
-          <div className="bg-white/10 backdrop-blur-md border border-white/20 px-6 py-3 rounded-2xl shadow-xl flex flex-col items-center">
-             <span className="text-white text-xs font-bold uppercase tracking-widest opacity-80">Score</span>
-             <span className="text-4xl font-black text-yellow-400">
-                {stack.length * MARKS_PER_PART}
-             </span>
+          <div>
+            <span>Score</span>
+            <strong>{stack.length * MARKS_PER_PART}</strong>
           </div>
-
         </div>
       )}
 
-      {/* --- GAME OBJECTS --- */}
-      {snowmanStructure.map((part, i) => (
-        <div key={i} className="absolute border-2 border-white border-dashed rounded-full opacity-30" 
-             style={{ left: part.x - part.r, top: part.y - part.r, width: part.r * 2, height: part.r * 2, zIndex: 0 }} 
-        />
-      ))}
+      {/* --- CAMERA STATUS --- */}
+      {hasStarted && !gameFinished && camera !== "ready" && (
+        <div className="game__status" role="status">
+          {camera === "loading" ? (
+            <>
+              <h2>Getting your camera ready</h2>
+              <p>The clock starts when it is. Hold one hand up where the camera can see it.</p>
+              <p>Pinch to pick up a piece, and open your fingers to drop it on the snowman.</p>
+            </>
+          ) : (
+            <>
+              <h2>The game can't use your camera</h2>
+              <p>Allow camera access for this site in your browser, then reload the page.</p>
+              <button type="button" onClick={() => window.location.reload()}>Reload</button>
+            </>
+          )}
+        </div>
+      )}
 
-      {stack.map((o, i) => {
-        const struct = snowmanStructure.find(s => s.type === o.type);
+      {/* --- THE SNOWMAN: faint until each piece is placed --- */}
+      {hasStarted && layout.pieces.map((p) => {
+        const placed = stack.some((s) => s.type === p.type);
         return (
-          <img key={i} src={o.img} alt={o.type}
-            style={{ position: "absolute", left: o.x - o.r, top: o.y - o.r, width: o.r * 2, height: o.r * 2, pointerEvents: "none", zIndex: struct ? struct.z : 1 }} 
+          <img key={p.type} src={p.img} alt="" className={`game__piece ${placed ? "" : "is-ghost"}`}
+            style={{ left: p.target.x - p.r, top: p.target.y - p.r, width: p.r * 2, height: p.r * 2, zIndex: p.z }}
           />
         );
       })}
 
-      {objects.map((o) => (
-        <img key={o.id} src={o.img} alt={o.type} className="transition-transform duration-100"
-             style={{ position: "absolute", left: o.x - o.r, top: o.y - o.r, width: o.r * 2, height: o.r * 2, pointerEvents: "none", zIndex: 99, filter: "drop-shadow(0 4px 6px rgba(0,0,0,0.3))" }} />
+      {/* --- PIECES TO PICK UP --- */}
+      {hasStarted && objects.map((o) => (
+        <img key={o.id} src={o.img} alt={o.type} className="game__piece is-loose"
+          style={{ left: o.x - o.r, top: o.y - o.r, width: o.r * 2, height: o.r * 2 }}
+        />
       ))}
 
       {/* Hand Cursor */}
-      <img src={cursor.isPinching ? "/hand-close.png" : "/hand-open.png"} alt="cursor" 
-           style={{ position: "absolute", left: cursor.x - 25, top: cursor.y - 25, width: 50, height: 50, zIndex: 9999, pointerEvents: "none", transition: "transform 0.1s" }} draggable="false" />
+      {hasStarted && camera === "ready" && <img src={cursor.isPinching ? "/hand-close.webp" : "/hand-open.webp"} alt="cursor" 
+           style={{ position: "absolute", left: cursor.x - 25, top: cursor.y - 25, width: 50, height: 50, zIndex: 9999, pointerEvents: "none", transition: "transform 0.1s" }} draggable="false" />}
 
-      {/* --- MODAL 1: LOGIN (Start of Game) --- */}
+      {/* --- START SCREEN --- */}
       {!hasStarted && (
-        <div className="absolute inset-0 bg-black/80 z-10000 flex items-center justify-center backdrop-blur-sm">
-           <div className="bg-white rounded-2xl p-8 shadow-2xl w-96 border-4 border-blue-400">
-             <h1 className="text-3xl font-bold text-center text-blue-600 mb-2">Snowman Builder</h1>
-             <p className="text-gray-500 text-center mb-6">Enter your details to start playing!</p>
-             
-             <form onSubmit={handleLoginSubmit} className="flex flex-col gap-4">
-               <div>
-                 <label className="text-xs font-bold text-gray-700 uppercase">Name</label>
-                 <input type="text" required className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" 
-                        value={userDetails.name} onChange={e => setUserDetails({...userDetails, name: e.target.value})} placeholder="Your Name" />
-               </div>
-               <div>
-                 <label className="text-xs font-bold text-gray-700 uppercase">Phone</label>
-                 <input type="tel" required className="w-full p-3 border rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" 
-                        value={userDetails.phone} onChange={e => setUserDetails({...userDetails, phone: e.target.value})} placeholder="07X XXX XXXX" />
-               </div>
-               
-               {loginError && <p className="text-red-500 text-sm text-center">{loginError}</p>}
-
-               <button type="submit" className="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 rounded-xl transition transform hover:scale-105 shadow-lg mt-2">
-                 Start Game 🎮
-               </button>
-             </form>
-           </div>
-        </div>
+        <StartScreen
+          userDetails={userDetails}
+          onChange={setUserDetails}
+          onSubmit={handleLoginSubmit}
+          error={loginError}
+          status={startStatus}
+        />
       )}
 
       {/* --- MODAL 2: GAME OVER (End of Game) --- */}
       {gameFinished && modalStats && (
-        <div className="absolute inset-0 bg-black/70 z-10000 flex items-center justify-center backdrop-blur-md">
+        <div className="absolute inset-0 bg-black/70 z-10000 flex items-center justify-center p-4 backdrop-blur-md">
           <div className="bg-white rounded-2xl p-8 shadow-2xl text-center border-4 border-blue-300 max-w-md w-full animate-bounce-in">
             
             <h2 className="text-3xl font-bold mb-2 text-gray-800">{modalStats.title}</h2>
@@ -426,7 +366,11 @@ export default function Game() {
         </div>
       )}
 
-      <HandDetector onPointer={handlePointer} />
+      <HandDetector
+        onPointer={handlePointer}
+        onReady={() => setCamera("ready")}
+        onError={() => setCamera("error")}
+      />
     </div>
   );
 }

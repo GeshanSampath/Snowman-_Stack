@@ -1,24 +1,21 @@
 import React, { useEffect, useRef } from "react";
 import { handTrackInit } from "../utils/handTracking";
 
-export default function HandDetector({ onPointer }) {
+export default function HandDetector({ onPointer, onReady, onError }) {
   const videoRef = useRef(null);
-  const onPointerRef = useRef(onPointer);
+  const handlersRef = useRef({ onPointer, onReady, onError });
 
-  // Keep the ref updated with the latest callback
+  // Keep the ref updated with the latest callbacks
   useEffect(() => {
-    onPointerRef.current = onPointer;
-  }, [onPointer]);
+    handlersRef.current = { onPointer, onReady, onError };
+  }, [onPointer, onReady, onError]);
 
   useEffect(() => {
-    const stopCamera = handTrackInit(videoRef.current, (pointer) => {
-      // Call the latest function from the ref
-      if (onPointerRef.current) {
-        onPointerRef.current(pointer);
-      }
+    return handTrackInit(videoRef.current, {
+      onPointer: (pointer) => handlersRef.current.onPointer(pointer),
+      onReady: () => handlersRef.current.onReady(),
+      onError: () => handlersRef.current.onError(),
     });
-
-    return stopCamera;
   }, []);
 
   return (

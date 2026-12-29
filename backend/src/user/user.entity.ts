@@ -1,10 +1,10 @@
 // src/user/user.entity.ts
-import { 
-  Entity, 
-  Column, 
-  PrimaryGeneratedColumn, 
-  CreateDateColumn, 
-  UpdateDateColumn 
+import {
+  Entity,
+  Column,
+  PrimaryGeneratedColumn,
+  CreateDateColumn,
+  UpdateDateColumn,
 } from 'typeorm';
 
 @Entity()
@@ -15,10 +15,10 @@ export class User {
   @Column()
   name: string;
 
-  @Column({ unique: true }) 
+  @Column({ unique: true })
   phone: string;
 
-  @Column({ default: 'Christmas Game' }) 
+  @Column({ default: 'Christmas Game' })
   client: string;
 
   @Column({ default: 0 })
@@ -27,7 +27,6 @@ export class User {
   @Column({ default: 0 })
   timeTaken: number;
 
-  
   @CreateDateColumn()
   createdAt: Date;
 

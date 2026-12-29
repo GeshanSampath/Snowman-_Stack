@@ -2,22 +2,17 @@ import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserModule } from './user/user.module';
-import { User } from './user/user.entity';
+import { AdminModule } from './admin/admin.module';
+import { databaseOptions } from './database';
+import { HealthController } from './health/health.controller';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    TypeOrmModule.forRoot({
-      type: 'mysql',
-      host: process.env.DATABASE_HOST || 'localhost',
-      port: parseInt(process.env.DATABASE_PORT || '3306', 10),
-      username: process.env.DATABASE_USER || 'root',
-      password: process.env.DATABASE_PASSWORD || '',
-      database: process.env.DATABASE_NAME || 'snowman',
-      entities: [User],
-      synchronize: true,
-    }),
+    TypeOrmModule.forRoot(databaseOptions(process.env)),
     UserModule,
+    AdminModule,
   ],
+  controllers: [HealthController],
 })
 export class AppModule {}

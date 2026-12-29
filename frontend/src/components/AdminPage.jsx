@@ -1,0 +1,216 @@
+import { useCallback, useEffect, useState } from "react";
+import "@fontsource-variable/grandstander";
+import "./AdminPage.css";
+import { API_URL } from "../game/api";
+
+const TOKEN_KEY = "snowman-admin-token";
+
+const LOGIN_ERRORS = {
+  401: "Wrong username or password.",
+  429: "Too many attempts. Wait a minute, then try again.",
+  503: "Admin login isn't set up. Set ADMIN_PASSWORD (at least 10 characters) in backend/.env and restart the backend.",
+};
+const CONNECTION_ERROR = "Can't reach the server. Check that the backend is running, then try again.";
+
+const formatDate = (value) =>
+  new Date(value).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+
+// Quotes a CSV cell. Player names are typed by strangers, so a leading = + - @ is
+// neutralised to stop spreadsheets running it as a formula.
+function csvCell(value) {
+  const text = String(value);
+  const safe = /^[\s]*[=+\-@]/.test(text) ? `'${text}` : text;
+  return `"${safe.replaceAll('"', '""')}"`;
+}
+
+// ="071..." makes spreadsheets keep the leading zero
+const csvPhone = (phone) => (/^\+?\d+$/.test(phone) ? `"=""${phone}"""` : csvCell(phone));
+
+function downloadCsv(players) {
+  const rows = players.map((p) =>
+    [csvCell(p.name), csvPhone(p.phone), p.score, p.timeTaken, csvCell(formatDate(p.updatedAt))].join(",")
+  );
+  const csv = ["Name,Phone,Score,Time (seconds),Last played", ...rows].join("\r\n");
+  const url = URL.createObjectURL(new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "snowman-players.csv";
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function Login({ onLogin, notice }) {
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [error, setError] = useState(notice);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`${API_URL}/admin/login`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      if (response.ok) {
+        onLogin((await response.json()).token);
+        return;
+      }
+      setError(LOGIN_ERRORS[response.status] ?? CONNECTION_ERROR);
+    } catch {
+      setError(CONNECTION_ERROR);
+    }
+    setBusy(false);
+  };
+
+  return (
+    <main className="admin admin--login">
+      <form className="admin__login" onSubmit={submit}>
+        <h1>Snowman Builder admin</h1>
+        <label htmlFor="admin-username">Username</label>
+        <input
+          id="admin-username"
+          autoComplete="username"
+          required
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+        />
+        <label htmlFor="admin-password">Password</label>
+        <input
+          id="admin-password"
+          type="password"
+          autoComplete="current-password"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+        {error && <p className="admin__error" role="alert">{error}</p>}
+        <button className="admin__primary" type="submit" disabled={busy}>
+          {busy ? "Logging in…" : "Log in"}
+        </button>
+      </form>
+    </main>
+  );
+}
+
+function Players({ token, onLogout }) {
+  const [players, setPlayers] = useState(null);
+  const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_URL}/admin/players`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (response.status === 401) {
+        onLogout("Your session has ended. Log in again.");
+        return;
+      }
+      if (!response.ok) throw new Error(`Players request failed: ${response.status}`);
+      const data = await response.json();
+      setPlayers(data);
+      setError("");
+    } catch (err) {
+      console.error(err);
+      setError(CONNECTION_ERROR);
+    }
+  }, [token, onLogout]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const query = search.trim().toLowerCase();
+  const shown = (players ?? []).filter(
+    (p) => p.name.toLowerCase().includes(query) || p.phone.toLowerCase().includes(query)
+  );
+
+  return (
+    <main className="admin">
+      <header className="admin__header">
+        <h1>Players</h1>
+        <button type="button" onClick={() => onLogout("")}>Log out</button>
+      </header>
+
+      <div className="admin__tools">
+        <input
+          type="search"
+          aria-label="Search by name or phone"
+          placeholder="Search by name or phone"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <button type="button" onClick={load}>Refresh</button>
+        <button
+          className="admin__primary"
+          type="button"
+          disabled={shown.length === 0}
+          onClick={() => downloadCsv(shown)}
+        >
+          Download CSV
+        </button>
+      </div>
+
+      {error && <p className="admin__error" role="alert">{error}</p>}
+      {!players && !error && <p>Loading players…</p>}
+
+      {players && (
+        <>
+          <p className="admin__count" role="status">
+            {query ? `${shown.length} of ${players.length} players` : `${players.length} players, best score first`}
+          </p>
+          {shown.length === 0 ? (
+            <p>{query ? "No player matches that search." : "Nobody has played yet."}</p>
+          ) : (
+            <div className="admin__table">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Name</th>
+                    <th scope="col">Phone</th>
+                    <th scope="col" className="is-number">Score</th>
+                    <th scope="col" className="is-number">Time</th>
+                    <th scope="col">Last played</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {shown.map((p) => (
+                    <tr key={p.id}>
+                      <td>{p.name}</td>
+                      <td>{p.phone}</td>
+                      <td className="is-number">{p.score}</td>
+                      <td className="is-number">{p.score > 0 ? `${p.timeTaken}s` : "Not finished"}</td>
+                      <td>{formatDate(p.updatedAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+    </main>
+  );
+}
+
+export default function AdminPage() {
+  const [token, setToken] = useState(() => sessionStorage.getItem(TOKEN_KEY));
+  const [notice, setNotice] = useState("");
+
+  const login = (newToken) => {
+    sessionStorage.setItem(TOKEN_KEY, newToken);
+    setToken(newToken);
+  };
+
+  const logout = useCallback((message) => {
+    sessionStorage.removeItem(TOKEN_KEY);
+    setNotice(message);
+    setToken(null);
+  }, []);
+
+  return token ? <Players token={token} onLogout={logout} /> : <Login onLogin={login} notice={notice} />;
+}

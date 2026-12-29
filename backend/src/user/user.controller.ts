@@ -1,25 +1,32 @@
-import { Controller, Post, Patch, Param, Body } from '@nestjs/common';
-import { UserService } from './user.service';
+import {
+  Body,
+  Controller,
+  Headers,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+} from '@nestjs/common';
+import { bearerToken } from '../auth/bearer-token';
 import { LoginDto } from './dto/login.dto';
 import { UpdateScoreDto } from './dto/update-score.dto';
-import { SubmitScoreDto } from './dto/submit-score.dto'; 
+import { UserService } from './user.service';
 
 @Controller('user')
 export class UserController {
   constructor(private readonly userService: UserService) {}
 
   @Post('login')
-  async login(@Body() dto: LoginDto) {
+  login(@Body() dto: LoginDto) {
     return this.userService.login(dto);
   }
 
   @Patch(':id/finish')
-  async finishGame(@Param('id') id: string, @Body() dto: UpdateScoreDto) {
-    return this.userService.updateScore(+id, dto);
-  }
-
-  @Post('submit')
-  async submit(@Body() dto: SubmitScoreDto) {
-    return this.userService.submitGame(dto);
+  finishGame(
+    @Param('id', ParseIntPipe) id: number,
+    @Headers('authorization') authorization: string | undefined,
+    @Body() dto: UpdateScoreDto,
+  ) {
+    return this.userService.finish(id, bearerToken(authorization), dto);
   }
 }
