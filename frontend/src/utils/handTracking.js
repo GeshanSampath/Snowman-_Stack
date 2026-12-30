@@ -1,7 +1,19 @@
 import { Hands } from "@mediapipe/hands";
-import { Camera } from "@mediapipe/camera_utils";
+import { cameraProblem } from "../game/cameraHelp";
 import { createHandReader } from "../game/hand";
 
+async function openCamera() {
+  const size = { width: 640, height: 480 };
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", ...size } });
+  } catch (error) {
+    // Some cameras refuse a certain size, so let the camera choose before giving up
+    if (cameraProblem(error) !== "busy") throw error;
+    return navigator.mediaDevices.getUserMedia({ video: true });
+  }
+}
+
+// onError gets the name of the problem, see cameraHelp.js
 export function handTrackInit(videoElement, { onPointer, onReady, onError, isActive }) {
   if (!videoElement) return () => {};
 
@@ -40,25 +52,58 @@ export function handTrackInit(videoElement, { onPointer, onReady, onError, isAct
     onPointer({ x: x * window.innerWidth, y: y * window.innerHeight, isPinching });
   });
 
-  const camera = new Camera(videoElement, {
-    onFrame: async () => {
-      // One frame loads the model early. After that, rest until the game is being played,
-      // so the start screen stays fast on phones
-      if (ready && !isActive()) return reader.reset();
-      await hands.send({ image: videoElement });
-    },
-    width: 640,
-    height: 480,
-  });
-
   let stopped = false;
-  camera.start().catch((error) => {
-    console.error(error);
-    if (!stopped) onError();
-  });
+  let stream = null;
+  let frameId = 0;
 
-  return () => {
+  const stop = () => {
     stopped = true;
-    camera.stop();
+    cancelAnimationFrame(frameId);
+    stream?.getTracks().forEach((track) => track.stop());
   };
+  const fail = (problem, error) => {
+    if (stopped) return;
+    console.error(error);
+    stop();
+    onError(problem);
+  };
+
+  let lastTime = -1;
+  const onFrame = async () => {
+    // One frame loads the model early. After that, rest until the game is being played,
+    // so the start screen stays fast on phones
+    if (ready && !isActive()) {
+      reader.reset();
+    } else if (videoElement.readyState >= 2 && videoElement.currentTime !== lastTime) {
+      lastTime = videoElement.currentTime;
+      try {
+        await hands.send({ image: videoElement });
+      } catch (error) {
+        fail("tracking", error);
+      }
+    }
+    if (!stopped) frameId = requestAnimationFrame(onFrame);
+  };
+
+  const start = async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      fail("unsupported", new Error("This browser has no camera support"));
+      return;
+    }
+    try {
+      stream = await openCamera();
+      if (stopped) return stop();
+      // The camera was unplugged, or access was taken away
+      stream.getVideoTracks()[0].addEventListener("ended", () => fail("busy", new Error("The camera stopped")));
+      videoElement.srcObject = stream;
+      await videoElement.play();
+    } catch (error) {
+      fail(cameraProblem(error), error);
+      return;
+    }
+    if (!stopped) onFrame();
+  };
+  start();
+
+  return stop;
 }

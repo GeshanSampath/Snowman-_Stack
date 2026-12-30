@@ -4,6 +4,7 @@ import HandDetector from "../components/HandDetector";
 import StartScreen from "./StartScreen";
 import "./Game.css";
 import { login, saveScore, wakeServer } from "../game/api";
+import { cameraHelp } from "../game/cameraHelp";
 import { getLayout, TOTAL_PIECES } from "../game/layout";
 
 // How long a grab survives when the camera loses the hand for a moment
@@ -55,6 +56,8 @@ export default function Game() {
   const layout = useMemo(() => getLayout(viewport.width, viewport.height), [viewport]);
   const [objects, setObjects] = useState([]);
   const [camera, setCamera] = useState("loading"); // loading, ready, error
+  const [cameraIssue, setCameraIssue] = useState("");
+  const [cameraAttempt, setCameraAttempt] = useState(0);
   const [stack, setStack] = useState([]);
   const [timeLeft, setTimeLeft] = useState(gameSeconds);
   
@@ -304,6 +307,11 @@ export default function Game() {
     }
   };
 
+  const retryCamera = () => {
+    setCamera("loading");
+    setCameraAttempt((n) => n + 1);
+  };
+
   return (
     <div className={`game ${hasStarted ? "is-playing" : ""}`}>
       <Snowfall />
@@ -333,9 +341,9 @@ export default function Game() {
             </>
           ) : (
             <>
-              <h2>The game can't use your camera</h2>
-              <p>Allow camera access for this site in your browser, then reload the page.</p>
-              <button type="button" onClick={() => window.location.reload()}>Reload</button>
+              <h2>{cameraHelp(cameraIssue).title}</h2>
+              {cameraHelp(cameraIssue).steps.map((step) => <p key={step}>{step}</p>)}
+              <button type="button" onClick={retryCamera}>Try again</button>
             </>
           )}
         </div>
@@ -434,10 +442,14 @@ export default function Game() {
       )}
 
       <HandDetector
+        key={cameraAttempt}
         active={hasStarted && !gameFinished}
         onPointer={handlePointer}
         onReady={() => setCamera("ready")}
-        onError={() => setCamera("error")}
+        onError={(problem) => {
+          setCameraIssue(problem);
+          setCamera("error");
+        }}
       />
     </div>
   );

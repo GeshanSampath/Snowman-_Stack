@@ -15,7 +15,7 @@ export default function HandDetector({ active, onPointer, onReady, onError }) {
       isActive: () => handlersRef.current.active,
       onPointer: (pointer) => handlersRef.current.onPointer(pointer),
       onReady: () => handlersRef.current.onReady(),
-      onError: () => handlersRef.current.onError(),
+      onError: (problem) => handlersRef.current.onError(problem),
     });
   }, []);
 
