@@ -96,6 +96,105 @@ function Login({ onLogin, notice }) {
   );
 }
 
+function formatDuration(seconds) {
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  return [minutes && `${minutes} min`, rest && `${rest} sec`].filter(Boolean).join(" ");
+}
+
+// Keep in step with MIN_GAME_SECONDS and MAX_GAME_SECONDS in the backend
+const MIN_SECONDS = 30;
+const MAX_SECONDS = 600;
+
+function GameTime({ token, onLogout }) {
+  const [saved, setSaved] = useState(null);
+  const [value, setValue] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
+  const request = useCallback(async (options) => {
+    const response = await fetch(`${API_URL}/admin/settings`, {
+      ...options,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    });
+    if (response.status === 401) {
+      onLogout("Your session has ended. Log in again.");
+      return null;
+    }
+    if (!response.ok) throw new Error(`Settings request failed: ${response.status}`);
+    return (await response.json()).gameSeconds;
+  }, [token, onLogout]);
+
+  useEffect(() => {
+    request()
+      .then((seconds) => {
+        if (seconds === null) return;
+        setSaved(seconds);
+        setValue(String(seconds));
+      })
+      .catch((err) => {
+        console.error(err);
+        setError("Couldn't load the game time. Reload the page to try again.");
+      });
+  }, [request]);
+
+  const save = async (e) => {
+    e.preventDefault();
+    setBusy(true);
+    setMessage("");
+    setError("");
+    try {
+      const seconds = await request({ method: "PUT", body: JSON.stringify({ gameSeconds: Number(value) }) });
+      if (seconds === null) return;
+      setSaved(seconds);
+      setMessage(`Saved. New games last ${formatDuration(seconds)}.`);
+    } catch (err) {
+      console.error(err);
+      setError("The game time wasn't saved. Try again.");
+    }
+    setBusy(false);
+  };
+
+  const seconds = Number(value);
+  const valid = Number.isInteger(seconds) && seconds >= MIN_SECONDS && seconds <= MAX_SECONDS;
+
+  return (
+    <section className="admin__time">
+      <h2>Game time</h2>
+      <form onSubmit={save}>
+        <label htmlFor="game-seconds">Seconds to build the snowman</label>
+        <div>
+          <input
+            id="game-seconds"
+            type="number"
+            inputMode="numeric"
+            required
+            min={MIN_SECONDS}
+            max={MAX_SECONDS}
+            step={1}
+            disabled={saved === null}
+            aria-describedby="game-seconds-hint"
+            value={value}
+            onChange={(e) => {
+              setValue(e.target.value);
+              setMessage("");
+            }}
+          />
+          <button className="admin__primary" type="submit" disabled={busy || saved === null || seconds === saved}>
+            {busy ? "Saving…" : "Save time"}
+          </button>
+        </div>
+        <p id="game-seconds-hint">
+          {valid ? `${formatDuration(seconds)}. ` : ""}From {MIN_SECONDS} to {MAX_SECONDS} seconds.
+        </p>
+      </form>
+      {message && <p className="admin__saved" role="status">{message}</p>}
+      {error && <p className="admin__error" role="alert">{error}</p>}
+    </section>
+  );
+}
+
 function Players({ token, onLogout }) {
   const [players, setPlayers] = useState(null);
   const [error, setError] = useState("");
@@ -132,10 +231,13 @@ function Players({ token, onLogout }) {
   return (
     <main className="admin">
       <header className="admin__header">
-        <h1>Players</h1>
+        <h1>Snowman Builder admin</h1>
         <button type="button" onClick={() => onLogout("")}>Log out</button>
       </header>
 
+      <GameTime token={token} onLogout={onLogout} />
+
+      <h2>Players</h2>
       <div className="admin__tools">
         <input
           type="search"

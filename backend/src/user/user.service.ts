@@ -7,6 +7,8 @@ import { JwtService } from '@nestjs/jwt';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { PLAYER_AUDIENCE } from '../auth/token.module';
+import { DEFAULT_GAME_SECONDS } from '../settings/dto/update-settings.dto';
+import { SettingsService } from '../settings/settings.service';
 import { LoginDto } from './dto/login.dto';
 import { UpdateScoreDto } from './dto/update-score.dto';
 import { User } from './user.entity';
@@ -17,6 +19,7 @@ export class UserService {
     @InjectRepository(User)
     private readonly users: Repository<User>,
     private readonly jwt: JwtService,
+    private readonly settings: SettingsService,
   ) {}
 
   /** Finds or creates the player, and returns a token that allows saving their score. */
@@ -28,11 +31,13 @@ export class UserService {
     user.client = 'Dummy Client';
     const { id } = await this.users.save(user);
 
+    // Kept in the token, so a change by the admin doesn't affect a running game
+    const { gameSeconds } = await this.settings.get();
     const token = await this.jwt.signAsync(
-      { sub: id },
+      { sub: id, gameSeconds },
       { audience: PLAYER_AUDIENCE, expiresIn: '1h' },
     );
-    return { id, token };
+    return { id, token, gameSeconds };
   }
 
   /** Saves the result if it beats the player's best. */
@@ -41,9 +46,10 @@ export class UserService {
     token: string | undefined,
     { score, timeTaken }: UpdateScoreDto,
   ): Promise<void> {
-    const startedAt = await this.verifyPlayer(id, token);
+    const { startedAt, gameSeconds } = await this.verifyPlayer(id, token);
     // One second of slack, because the token's time is in whole seconds
-    if (timeTaken > Date.now() / 1000 - startedAt + 1) {
+    const elapsed = Date.now() / 1000 - startedAt + 1;
+    if (timeTaken > Math.min(elapsed, gameSeconds)) {
       throw new BadRequestException('Time is longer than the game lasted');
     }
 
@@ -60,9 +66,9 @@ export class UserService {
       .execute();
   }
 
-  private async verifyPlayer(id: number, token?: string): Promise<number> {
+  private async verifyPlayer(id: number, token?: string) {
     if (!token) throw new UnauthorizedException();
-    let payload: { sub: number; iat: number };
+    let payload: { sub: number; iat: number; gameSeconds?: number };
     try {
       payload = await this.jwt.verifyAsync(token, {
         audience: PLAYER_AUDIENCE,
@@ -71,6 +77,9 @@ export class UserService {
       throw new UnauthorizedException();
     }
     if (payload.sub !== id) throw new UnauthorizedException();
-    return payload.iat;
+    return {
+      startedAt: payload.iat,
+      gameSeconds: payload.gameSeconds ?? DEFAULT_GAME_SECONDS,
+    };
   }
 }

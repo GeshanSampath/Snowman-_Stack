@@ -2,11 +2,12 @@ import { Logger } from '@nestjs/common';
 import type { TypeOrmModuleAsyncOptions } from '@nestjs/typeorm';
 import { attachDatabasePool } from '@vercel/functions';
 import type { Pool } from 'mysql2';
-import { DataSource, DataSourceOptions } from 'typeorm';
+import { DataSource, DataSourceOptions, Table } from 'typeorm';
 import { Admin } from './admin/admin.entity';
+import { Settings } from './settings/settings.entity';
 import { User } from './user/user.entity';
 
-const ENTITIES = [User, Admin];
+const ENTITIES = [User, Admin, Settings];
 
 export function databaseOptions(env: NodeJS.ProcessEnv): DataSourceOptions {
   // Hosted databases such as TiDB Cloud only accept encrypted connections
@@ -30,13 +31,20 @@ export function databaseOptions(env: NodeJS.ProcessEnv): DataSourceOptions {
   };
 }
 
-async function hasAllTables(dataSource: DataSource): Promise<boolean> {
+/** Adds new tables only. Tables that exist are never changed. */
+async function createMissingTables(dataSource: DataSource): Promise<void> {
   const runner = dataSource.createQueryRunner();
   try {
-    for (const { tablePath } of dataSource.entityMetadatas) {
-      if (!(await runner.hasTable(tablePath))) return false;
+    for (const metadata of dataSource.entityMetadatas) {
+      if (await runner.hasTable(metadata.tablePath)) continue;
+      new Logger('Database').log(`Creating table ${metadata.tableName}`);
+      try {
+        await runner.createTable(Table.create(metadata, dataSource.driver));
+      } catch (error) {
+        // Another server starting at the same moment may have just made it
+        if (!(await runner.hasTable(metadata.tablePath))) throw error;
+      }
     }
-    return true;
   } finally {
     await runner.release();
   }
@@ -50,10 +58,7 @@ async function connect(options?: DataSourceOptions): Promise<DataSource> {
     if (process.env.VERCEL) {
       attachDatabasePool((dataSource.driver as unknown as { pool: Pool }).pool);
     }
-    if (!options.synchronize && !(await hasAllTables(dataSource))) {
-      new Logger('Database').log('Creating missing tables');
-      await dataSource.synchronize();
-    }
+    if (!options.synchronize) await createMissingTables(dataSource);
     return dataSource;
   } catch (error) {
     // Nest tries again with a new connection

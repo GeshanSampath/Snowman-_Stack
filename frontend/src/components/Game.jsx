@@ -46,6 +46,7 @@ export default function Game() {
   // --- USER DATA STATE ---
   const [userDetails, setUserDetails] = useState({ name: "", phone: "" });
   const [player, setPlayer] = useState(null); // { id, token }
+  const [gameSeconds, setGameSeconds] = useState(120); // set on the admin page
   const [startStatus, setStartStatus] = useState("idle"); // idle, starting, waking
   const [loginError, setLoginError] = useState("");
 
@@ -55,7 +56,7 @@ export default function Game() {
   const [objects, setObjects] = useState([]);
   const [camera, setCamera] = useState("loading"); // loading, ready, error
   const [stack, setStack] = useState([]);
-  const [timeLeft, setTimeLeft] = useState(120);
+  const [timeLeft, setTimeLeft] = useState(gameSeconds);
   
   // --- END GAME MODAL STATE ---
   const [modalStats, setModalStats] = useState(null);
@@ -253,7 +254,11 @@ export default function Game() {
     setStartStatus("starting");
     const slow = setTimeout(() => setStartStatus("waking"), 2500);
     try {
-      setPlayer(await login(userDetails));
+      const newPlayer = await login(userDetails);
+      const seconds = newPlayer.gameSeconds ?? gameSeconds;
+      setPlayer(newPlayer);
+      setGameSeconds(seconds);
+      setTimeLeft(seconds);
       setHasStarted(true); 
     } catch (err) {
       console.error(err);
@@ -278,7 +283,7 @@ export default function Game() {
       score: finalScore,
       parts: `${partsCount} / ${totalParts}`,
       isWin: isWin,
-      timeTaken: 120 - timeLeft
+      timeTaken: gameSeconds - timeLeft
     });
   };
 

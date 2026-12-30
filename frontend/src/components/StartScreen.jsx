@@ -10,7 +10,7 @@ export default function StartScreen({ userDetails, onChange, onSubmit, error, st
         <section className="start__intro">
           <h1 className="start__title">Snowman Builder</h1>
           <p className="start__lead">
-            Ten pieces, two minutes. Build the snowman before time runs out.
+            Build the snowman from ten pieces before time runs out.
           </p>
           <ul className="start__moves">
             <li>
