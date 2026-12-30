@@ -10,6 +10,7 @@
   inset: 0;
   z-index: 10000;
   overflow-y: auto;
+  overscroll-behavior: contain;
   color: var(--snow);
   font-family: "Grandstander Variable", system-ui, sans-serif;
   background: linear-gradient(100deg, rgb(22 48 95 / 0.86) 15%, rgb(22 48 95 / 0.66) 42%, rgb(22 48 95 / 0) 72%);
@@ -203,16 +204,41 @@
 .start__body button:focus-visible { outline: 3px solid var(--night); outline-offset: 4px; }
 
 @media (max-width: 860px) {
-  .start { --head: 112px; background: rgb(22 48 95 / 0.78); }
+  /* The head takes the space the form leaves, so the whole form fits on the screen */
+  .start { --head: clamp(56px, calc(50dvh - 218px), 190px); background: rgb(22 48 95 / 0.78); }
   .start__layout {
     grid-template-columns: minmax(0, 460px);
+    grid-template-rows: auto 1fr;
     justify-content: center;
-    align-content: start;
+    gap: 0.5rem;
+    padding-block: 1rem;
   }
-  .start__title { font-size: clamp(2.5rem, 13vw, 4.5rem); }
-  .start__lead { margin-top: 0.6rem; max-width: none; font-size: 1.125rem; }
-  /* The game itself explains the moves while the camera loads */
-  .start__moves { display: none; }
-  .start__note { margin-top: 0.4rem; font-size: 0.95rem; }
+  .start__intro { text-align: center; }
+  .start__title { font-size: clamp(2rem, 10.5vw, 4.5rem); }
+  .start__lead { margin-top: 0.35rem; max-width: none; font-size: 1rem; text-wrap: balance; }
+  /* The game itself explains the moves and the camera while it loads */
+  .start__moves, .start__note { display: none; }
   .start__arm { display: none; }
+  .start__snowman { margin-bottom: -1rem; }
+  .start__body { padding: calc(var(--head) * 0.18 + 1.5rem) 15% 1rem; }
+  .start__body label { margin-bottom: 0.15rem; }
+  .start__body input { margin-bottom: 0.6rem; padding-block: 0.55rem 0.45rem; }
+  .start__body button { margin-top: 0.2rem; padding-block: 0.7rem 0.55rem; font-size: 1.25rem; }
+  .start__privacy { margin-top: 0.7rem; font-size: 0.8125rem; }
+}
+
+/* Phone held sideways: only the snowball with the form, next to the title */
+@media (min-width: 540px) and (max-height: 480px) {
+  .start__layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 380px);
+    grid-template-rows: none;
+    gap: 1.5rem;
+    padding-block: 0.5rem;
+  }
+  .start__intro { text-align: left; }
+  .start__title { font-size: clamp(2rem, 6.5vw, 3.5rem); }
+  .start__moves, .start__note, .start__head, .start__scarf, .start__arm { display: none; }
+  .start__snowman { align-self: center; margin-bottom: 0; padding-top: 0; }
+  .start__body { padding: 1.75rem 15% 1rem; }
+  .start__body::before { inset: 0 -14px -24px; }
 }

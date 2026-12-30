@@ -6,6 +6,36 @@ import "./Game.css";
 import { login, saveScore, wakeServer } from "../game/api";
 import { getLayout, TOTAL_PIECES } from "../game/layout";
 
+// How long a grab survives when the camera loses the hand for a moment
+const LOST_HAND_MS = 600;
+// How long after closing the fingers a piece can still be grabbed
+const GRAB_WINDOW_MS = 300;
+// How far outside a piece the hand can be and still grab it
+const GRAB_REACH = 60;
+
+const moveTo = (el, x, y) => {
+  if (el) el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+};
+
+// The nearest piece for its size, so a small piece next to a big one is still easy to choose
+const pieceNear = (pieces, { x, y }) => {
+  let nearest = null;
+  let best = Infinity;
+  for (const o of pieces) {
+    const d = Math.hypot(x - o.x, y - o.y);
+    if (d < o.r + GRAB_REACH && d / o.r < best) {
+      best = d / o.r;
+      nearest = o;
+    }
+  }
+  return nearest;
+};
+
+const isOverPlace = (layout, type, { x, y }) => {
+  const { target } = layout.pieces.find((p) => p.type === type);
+  return Math.hypot(target.x - x, target.y - y) < layout.dropDistance;
+};
+
 const readViewport = () => ({ width: window.innerWidth, height: window.innerHeight });
 
 export default function Game() {
@@ -26,7 +56,6 @@ export default function Game() {
   const [camera, setCamera] = useState("loading"); // loading, ready, error
   const [stack, setStack] = useState([]);
   const [timeLeft, setTimeLeft] = useState(120);
-  const [cursor, setCursor] = useState({ x: 0, y: 0, isPinching: false });
   
   // --- END GAME MODAL STATE ---
   const [modalStats, setModalStats] = useState(null);
@@ -34,8 +63,15 @@ export default function Game() {
   const [submitStatus, setSubmitStatus] = useState("idle"); // idle, success, error
 
   // --- REFS ---
-  const pointerRef = useRef({ x: 0, y: 0, isPinching: false });
-  const heldRef = useRef(null);
+  // Where the camera last saw the hand. The hand and the held piece are moved straight on the
+  // page, without redrawing the game, because this happens on every frame
+  const pointerRef = useRef(null); // { x, y, isPinching }
+  const seenAtRef = useRef(0);
+  const grabUntilRef = useRef(0);
+  const heldRef = useRef(null); // { id, dx, dy }
+  const cursorRef = useRef(null);
+  const pieceRefs = useRef({});
+  const ghostRefs = useRef({});
   const objectsRef = useRef([]);
   const stackRef = useRef([]); 
 
@@ -64,7 +100,6 @@ export default function Game() {
     setObjects(items);
   }, [layout]);
 
-  useEffect(() => { objectsRef.current = objects; }, [objects]);
   useEffect(() => { stackRef.current = stack; }, [stack]);
 
   // --- WIN CONDITION ---
@@ -116,72 +151,95 @@ export default function Game() {
 
 
   // --- POINTER LOGIC ---
+  // Called for every camera frame, 10 to 30 times a second
   const handlePointer = (pointer) => {
-    if (!hasStarted || gameFinished) return; 
+    if (!hasStarted || gameFinished || !pointer) return;
 
-    if (!pointer) {
-      pointerRef.current.isPinching = false;
-      heldRef.current = null;
-      return;
-    }
-
-    const prevPinch = pointerRef.current.isPinching;
+    const now = performance.now();
+    const wasPinching = pointerRef.current?.isPinching ?? false;
     pointerRef.current = pointer;
+    seenAtRef.current = now;
 
-    // Pick
-    if (pointer.isPinching && !prevPinch && !heldRef.current) {
-      let nearest = null;
-      let minD = Infinity;
-      for (const o of objectsRef.current) {
-        const d = Math.hypot(pointer.x - o.x, pointer.y - o.y);
-        if (d < o.r + 60 && d < minD) {
-          minD = d;
-          nearest = o;
-        }
-      }
-      if (nearest) heldRef.current = nearest.id;
-    }
+    if (pointer.isPinching && !wasPinching) grabUntilRef.current = now + GRAB_WINDOW_MS;
 
-    // Release
-    if (!pointer.isPinching && prevPinch && heldRef.current) {
-      tryDrop(heldRef.current);
+    if (!pointer.isPinching && heldRef.current) {
+      const { id } = heldRef.current;
       heldRef.current = null;
+      tryDrop(id, pointer);
     }
   };
 
-  // Animation Loop
+  // Animation loop: glides between camera frames, so movement is smooth even with a slow camera
   useEffect(() => {
+    if (!hasStarted || gameFinished) return;
+
     let animationId;
-    const loop = () => {
-      setCursor({ ...pointerRef.current });
-      if (heldRef.current) {
-        setObjects((prev) => {
-          const next = prev.map((o) =>
-            o.id === heldRef.current
-              ? { ...o, x: pointerRef.current.x, y: pointerRef.current.y }
-              : o
-          );
-          objectsRef.current = next;
-          return next;
-        });
-      }
+    let last = performance.now();
+    let shown = null; // where the hand is drawn
+
+    const loop = (now) => {
+      const dt = Math.max(0, now - last);
+      last = now;
       animationId = requestAnimationFrame(loop);
+
+      const pointer = pointerRef.current;
+      if (!pointer) return;
+
+      const lost = performance.now() - seenAtRef.current > LOST_HAND_MS;
+      if (lost) {
+        heldRef.current = null;
+        pointer.isPinching = false;
+      }
+
+      // Follow big movements quickly and small ones slowly, which hides the shaking
+      shown ??= { x: pointer.x, y: pointer.y };
+      const gap = Math.hypot(pointer.x - shown.x, pointer.y - shown.y);
+      const follow = 1 - Math.exp(-dt / (30 + 70 * Math.exp(-gap / 20)));
+      shown.x += (pointer.x - shown.x) * follow;
+      shown.y += (pointer.y - shown.y) * follow;
+
+      const near = heldRef.current || lost ? null : pieceNear(objectsRef.current, pointer);
+      if (near && pointer.isPinching && performance.now() < grabUntilRef.current) {
+        heldRef.current = { id: near.id, dx: near.x - shown.x, dy: near.y - shown.y };
+      }
+
+      const held = heldRef.current;
+      let overPlace = null;
+      for (const o of objectsRef.current) {
+        const el = pieceRefs.current[o.id];
+        if (!el) continue;
+        if (o.id === held?.id) {
+          // The piece slides into the hand instead of jumping
+          held.dx *= Math.exp(-dt / 60);
+          held.dy *= Math.exp(-dt / 60);
+          o.x = shown.x + held.dx;
+          o.y = shown.y + held.dy;
+          moveTo(el, o.x - o.r, o.y - o.r);
+          if (isOverPlace(layout, o.type, pointer)) overPlace = o.type;
+        }
+        el.dataset.state = o.id === held?.id ? "held" : o === near ? "near" : "";
+      }
+      for (const [type, el] of Object.entries(ghostRefs.current)) {
+        if (el) el.dataset.over = type === overPlace;
+      }
+
+      const cursor = cursorRef.current;
+      if (cursor) {
+        moveTo(cursor, shown.x - 25, shown.y - 25);
+        cursor.dataset.state = lost ? "lost" : pointer.isPinching ? "closed" : "open";
+      }
     };
-    loop();
+    animationId = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(animationId);
-  }, []);
+  }, [hasStarted, gameFinished, layout]);
 
-  const tryDrop = (id) => {
-    const heldObj = objectsRef.current.find((o) => o.id === id);
-    if (!heldObj) return;
+  const tryDrop = (id, point) => {
+    const piece = objectsRef.current.find((o) => o.id === id);
+    if (!piece || !isOverPlace(layout, piece.type, point)) return;
 
-    const { target } = layout.pieces.find((p) => p.type === heldObj.type);
-    const dist = Math.hypot(target.x - heldObj.x, target.y - heldObj.y);
-
-    if (dist < layout.dropDistance) {
-      setStack((prev) => [...prev, { type: heldObj.type }]);
-      setObjects((prev) => prev.filter((o) => o.id !== id));
-    }
+    objectsRef.current = objectsRef.current.filter((o) => o.id !== id);
+    setObjects(objectsRef.current);
+    setStack((prev) => [...prev, { type: piece.type }]);
   };
 
   // --- STEP 1: LOGIN (CREATE USER) ---
@@ -242,7 +300,7 @@ export default function Game() {
   };
 
   return (
-    <div className="game">
+    <div className={`game ${hasStarted ? "is-playing" : ""}`}>
       <Snowfall />
 
       {/* --- HUD --- */}
@@ -282,7 +340,7 @@ export default function Game() {
       {hasStarted && layout.pieces.map((p) => {
         const placed = stack.some((s) => s.type === p.type);
         return (
-          <img key={p.type} src={p.img} alt="" className={`game__piece ${placed ? "" : "is-ghost"}`}
+          <img key={p.type} ref={(el) => { ghostRefs.current[p.type] = el; }} src={p.img} alt="" className={`game__piece ${placed ? "" : "is-ghost"}`}
             style={{ left: p.target.x - p.r, top: p.target.y - p.r, width: p.r * 2, height: p.r * 2, zIndex: p.z }}
           />
         );
@@ -290,14 +348,18 @@ export default function Game() {
 
       {/* --- PIECES TO PICK UP --- */}
       {hasStarted && objects.map((o) => (
-        <img key={o.id} src={o.img} alt={o.type} className="game__piece is-loose"
-          style={{ left: o.x - o.r, top: o.y - o.r, width: o.r * 2, height: o.r * 2 }}
+        <img key={o.id} ref={(el) => { pieceRefs.current[o.id] = el; }} src={o.img} alt={o.type} className="game__piece is-loose"
+          style={{ transform: `translate3d(${o.x - o.r}px, ${o.y - o.r}px, 0)`, width: o.r * 2, height: o.r * 2 }}
         />
       ))}
 
       {/* Hand Cursor */}
-      {hasStarted && camera === "ready" && <img src={cursor.isPinching ? "/hand-close.webp" : "/hand-open.webp"} alt="cursor" 
-           style={{ position: "absolute", left: cursor.x - 25, top: cursor.y - 25, width: 50, height: 50, zIndex: 9999, pointerEvents: "none", transition: "transform 0.1s" }} draggable="false" />}
+      {hasStarted && !gameFinished && camera === "ready" && (
+        <div ref={cursorRef} className="game__cursor" data-state="none">
+          <img src="/hand-open.webp" alt="" draggable="false" />
+          <img src="/hand-close.webp" alt="" draggable="false" />
+        </div>
+      )}
 
       {/* --- START SCREEN --- */}
       {!hasStarted && (
@@ -367,6 +429,7 @@ export default function Game() {
       )}
 
       <HandDetector
+        active={hasStarted && !gameFinished}
         onPointer={handlePointer}
         onReady={() => setCamera("ready")}
         onError={() => setCamera("error")}

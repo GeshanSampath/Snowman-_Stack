@@ -1,6 +1,6 @@
-import React, { useEffect, useRef } from 'react'
+import React, { memo, useEffect, useRef } from 'react'
 
-export default function Snowfall({ count = 80 }) {
+function Snowfall({ count = 80 }) {
   const canvasRef = useRef(null)
 
   useEffect(() => {
@@ -45,3 +45,5 @@ export default function Snowfall({ count = 80 }) {
 
   return <canvas ref={canvasRef} className="absolute inset-0 z-0" />
 }
+
+export default memo(Snowfall)

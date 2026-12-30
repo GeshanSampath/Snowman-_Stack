@@ -4,9 +4,11 @@
   position: fixed;
   inset: 0;
   overflow: hidden;
-  touch-action: none;
   background: #4d7a99 url("/bg.webp") center / cover;
 }
+
+/* Only while playing: on the start screen this would stop phones from scrolling */
+.game.is-playing { touch-action: none; }
 
 .game__hud {
   position: absolute;
@@ -37,7 +39,34 @@
 
 .game__piece { position: absolute; max-width: none; pointer-events: none; }
 .game__piece.is-ghost { opacity: 0.3; }
-.game__piece.is-loose { z-index: 40; filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.3)); }
+/* Letting go now would place the piece here */
+.game__piece.is-ghost[data-over="true"] { opacity: 0.75; }
+.game__piece.is-loose {
+  top: 0;
+  left: 0;
+  z-index: 40;
+  will-change: transform;
+  filter: drop-shadow(0 4px 6px rgb(0 0 0 / 0.3));
+}
+/* The piece a pinch would pick up */
+.game__piece.is-loose[data-state="near"] { filter: drop-shadow(0 0 6px #ffefc4) drop-shadow(0 0 3px #ffefc4); }
+.game__piece.is-loose[data-state="held"] { z-index: 45; }
+
+.game__cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  width: 50px;
+  height: 50px;
+  pointer-events: none;
+  will-change: transform;
+}
+.game__cursor img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.game__cursor[data-state="none"] { visibility: hidden; }
+.game__cursor[data-state="lost"] { opacity: 0.4; }
+.game__cursor:not([data-state="closed"]) img:last-child,
+.game__cursor[data-state="closed"] img:first-child { visibility: hidden; }
 
 .game__status {
   position: absolute;

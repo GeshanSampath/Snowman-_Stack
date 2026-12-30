@@ -16,7 +16,7 @@ const PIECES = [
 
 export const TOTAL_PIECES = PIECES.length;
 
-// Portrait: pieces wait in rows between the score and the snowman
+// Portrait: pieces wait in these rows between the score and the snowman
 const PORTRAIT_ROWS = [
   ["snowball-base", "snowball-middle", "snowball-head"],
   ["hat", "scarf", "hand-left", "hand-right"],
@@ -25,6 +25,7 @@ const PORTRAIT_ROWS = [
 const HUD_HEIGHT = 72;
 const ROW_GAP = 8;
 const BOTTOM_MARGIN = 16;
+const SIDE_MARGIN = 16;
 
 function portraitHomes(width, base) {
   const radius = Object.fromEntries(PIECES.map((p) => [p.type, p.r * base]));
@@ -44,14 +45,25 @@ function portraitHomes(width, base) {
   return homes;
 }
 
-function landscapeHomes(width, height) {
+// Landscape: pieces wait in columns beside the snowman, without overlapping,
+// so a pinch always picks up the piece it is on
+function landscapeHomes(width, height, base) {
+  const radius = Object.fromEntries(PIECES.map((p) => [p.type, p.r * base]));
   const homes = {};
-  const place = (pieces, x, top) => {
-    const spacing = (height - 100) / pieces.length;
-    pieces.forEach((p, i) => (homes[p.type] = { x, y: top + i * spacing }));
+  const [snowballs, large, small] = PORTRAIT_ROWS;
+  const place = (types, x) => {
+    const free = height - types.reduce((sum, type) => sum + 2 * radius[type], 0);
+    const gap = free / (types.length + 1);
+    let y = gap;
+    for (const type of types) {
+      homes[type] = { x, y: y + radius[type] };
+      y += 2 * radius[type] + gap;
+    }
   };
-  place(PIECES.slice(0, 3), 120, 100);
-  place(PIECES.slice(3), width - 120, 80);
+  const outer = width - SIDE_MARGIN - radius.hat;
+  place(snowballs, SIDE_MARGIN + radius["snowball-base"]);
+  place(large, outer);
+  place(small, outer - radius.hat - SIDE_MARGIN - radius.eyes);
   return homes;
 }
 
@@ -62,7 +74,7 @@ export function getLayout(width, height) {
     ? Math.min(width * 1.2, (height - HUD_HEIGHT - 3 * ROW_GAP - BOTTOM_MARGIN) / 1.16)
     : Math.min(width, height);
   const baseY = portrait ? height - BOTTOM_MARGIN - base * 0.13 : height - base * 0.2;
-  const homes = portrait ? portraitHomes(width, base) : landscapeHomes(width, height);
+  const homes = portrait ? portraitHomes(width, base) : landscapeHomes(width, height, base);
 
   return {
     // How close to its place a piece must be dropped
