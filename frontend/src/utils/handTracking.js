@@ -1,6 +1,7 @@
 import { Hands } from "@mediapipe/hands";
 import { cameraProblem } from "../game/cameraHelp";
 import { createHandReader } from "../game/hand";
+import { createLowLightFilter } from "../game/lowLight";
 
 async function openCamera() {
   const size = { width: 640, height: 480 };
@@ -14,7 +15,7 @@ async function openCamera() {
 }
 
 // onError gets the name of the problem, see cameraHelp.js
-export function handTrackInit(videoElement, { onPointer, onReady, onError, isActive }) {
+export function handTrackInit(videoElement, { onPointer, onReady, onError, onDark, isActive }) {
   if (!videoElement) return () => {};
 
   const hands = new Hands({
@@ -26,11 +27,13 @@ export function handTrackInit(videoElement, { onPointer, onReady, onError, isAct
     maxNumHands: 1,
     // The lite model is a 2 MB download instead of 5.5 MB, and much lighter on phones
     modelComplexity: window.matchMedia("(pointer: coarse)").matches ? 0 : 1,
-    minDetectionConfidence: 0.6,
+    // Low enough to find hands in dim light and with simple cameras
+    minDetectionConfidence: 0.4,
     minTrackingConfidence: 0.5,
   });
 
   const reader = createHandReader();
+  const prepare = createLowLightFilter(onDark);
   let ready = false;
   hands.onResults((results) => {
     // The first result means the camera and the model are both working
@@ -77,7 +80,8 @@ export function handTrackInit(videoElement, { onPointer, onReady, onError, isAct
     } else if (videoElement.readyState >= 2 && videoElement.currentTime !== lastTime) {
       lastTime = videoElement.currentTime;
       try {
-        await hands.send({ image: videoElement });
+        const { videoWidth, videoHeight } = videoElement;
+        await hands.send({ image: prepare(videoElement, videoWidth, videoHeight) });
       } catch (error) {
         fail("tracking", error);
       }

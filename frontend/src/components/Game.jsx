@@ -9,6 +9,8 @@ import { getLayout, TOTAL_PIECES } from "../game/layout";
 
 // How long a grab survives when the camera loses the hand for a moment
 const LOST_HAND_MS = 600;
+// How long the hand can be out of sight before the player gets a hint
+const HINT_AFTER_MS = 3000;
 // How long after closing the fingers a piece can still be grabbed
 const GRAB_WINDOW_MS = 300;
 // How far outside a piece the hand can be and still grab it
@@ -58,6 +60,8 @@ export default function Game() {
   const [camera, setCamera] = useState("loading"); // loading, ready, error
   const [cameraIssue, setCameraIssue] = useState("");
   const [cameraAttempt, setCameraAttempt] = useState(0);
+  const [isDark, setIsDark] = useState(false);
+  const [handMissing, setHandMissing] = useState(false);
   const [stack, setStack] = useState([]);
   const [timeLeft, setTimeLeft] = useState(gameSeconds);
   
@@ -130,6 +134,21 @@ export default function Game() {
       });
     }, 1000);
     return () => clearInterval(timer);
+  }, [hasStarted, gameFinished, camera]);
+
+  // --- HINT WHEN THE CAMERA CAN'T SEE THE HAND ---
+  useEffect(() => {
+    if (!hasStarted || gameFinished || camera !== "ready") return;
+
+    const startedAt = performance.now();
+    const check = setInterval(() => {
+      const lastSeen = Math.max(startedAt, seenAtRef.current);
+      setHandMissing(performance.now() - lastSeen > HINT_AFTER_MS);
+    }, 250);
+    return () => {
+      clearInterval(check);
+      setHandMissing(false);
+    };
   }, [hasStarted, gameFinished, camera]);
 
   // --- AUTOMATIC REDIRECT LOGIC ---
@@ -309,6 +328,7 @@ export default function Game() {
 
   const retryCamera = () => {
     setCamera("loading");
+    setIsDark(false);
     setCameraAttempt((n) => n + 1);
   };
 
@@ -347,6 +367,14 @@ export default function Game() {
             </>
           )}
         </div>
+      )}
+
+      {handMissing && (
+        <p className="game__hint" role="status">
+          {isDark
+            ? "It's too dark to see your hand. Turn on a light in front of you."
+            : "Hold your hand up where the camera can see it."}
+        </p>
       )}
 
       {/* --- THE SNOWMAN: faint until each piece is placed --- */}
@@ -445,6 +473,7 @@ export default function Game() {
         key={cameraAttempt}
         active={hasStarted && !gameFinished}
         onPointer={handlePointer}
+        onDark={setIsDark}
         onReady={() => setCamera("ready")}
         onError={(problem) => {
           setCameraIssue(problem);
