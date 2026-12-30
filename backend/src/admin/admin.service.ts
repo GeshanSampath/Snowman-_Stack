@@ -3,6 +3,7 @@ import {
   HttpStatus,
   Injectable,
   Logger,
+  NotFoundException,
   OnModuleInit,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -108,5 +109,10 @@ export class AdminService implements OnModuleInit {
       },
       order: { score: 'DESC', timeTaken: 'ASC', id: 'ASC' },
     });
+  }
+
+  async deletePlayer(id: number): Promise<void> {
+    const { affected } = await this.users.delete({ id });
+    if (!affected) throw new NotFoundException('Player not found');
   }
 }

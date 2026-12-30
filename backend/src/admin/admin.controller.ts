@@ -1,9 +1,12 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Header,
   HttpCode,
+  Param,
+  ParseIntPipe,
   Post,
   Put,
   UseGuards,
@@ -32,6 +35,13 @@ export class AdminController {
   @Header('Cache-Control', 'no-store')
   players() {
     return this.adminService.findPlayers();
+  }
+
+  @Delete('players/:id')
+  @UseGuards(AdminGuard)
+  @HttpCode(204)
+  deletePlayer(@Param('id', ParseIntPipe) id: number) {
+    return this.adminService.deletePlayer(id);
   }
 
   @Get('settings')

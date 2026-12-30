@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import "@fontsource-variable/grandstander";
 import "./AdminPage.css";
 import { API_URL } from "../game/api";
@@ -195,10 +195,58 @@ function GameTime({ token, onLogout }) {
   );
 }
 
+function DeleteDialog({ player, token, onClose, onDeleted, onLogout }) {
+  const dialogRef = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    dialogRef.current.showModal();
+  }, []);
+
+  const remove = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`${API_URL}/admin/players/${player.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (response.status === 401) {
+        onLogout("Your session has ended. Log in again.");
+        return;
+      }
+      // 404: already deleted, for example in another tab
+      if (!response.ok && response.status !== 404) throw new Error(`Delete failed: ${response.status}`);
+      onDeleted(player);
+    } catch (err) {
+      console.error(err);
+      setError("The player wasn't deleted. Try again.");
+      setBusy(false);
+    }
+  };
+
+  return (
+    <dialog ref={dialogRef} className="admin__dialog" aria-labelledby="delete-title" onClose={onClose}>
+      <h2 id="delete-title">Delete {player.name}?</h2>
+      <p>This removes the player with phone number {player.phone} and their score. You can't undo it.</p>
+      {error && <p className="admin__error" role="alert">{error}</p>}
+      <div>
+        <button type="button" onClick={() => dialogRef.current.close()}>Cancel</button>
+        <button type="button" className="admin__primary" disabled={busy} onClick={remove}>
+          {busy ? "Deleting…" : "Delete player"}
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
 function Players({ token, onLogout }) {
   const [players, setPlayers] = useState(null);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
+  const [deleting, setDeleting] = useState(null); // the player to confirm
+  const [deletedName, setDeletedName] = useState("");
 
   const load = useCallback(async () => {
     try {
@@ -212,6 +260,7 @@ function Players({ token, onLogout }) {
       if (!response.ok) throw new Error(`Players request failed: ${response.status}`);
       const data = await response.json();
       setPlayers(data);
+      setDeletedName("");
       setError("");
     } catch (err) {
       console.error(err);
@@ -222,6 +271,12 @@ function Players({ token, onLogout }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  const removeFromList = (player) => {
+    setPlayers((list) => list.filter((p) => p.id !== player.id));
+    setDeletedName(player.name);
+    setDeleting(null);
+  };
 
   const query = search.trim().toLowerCase();
   const shown = (players ?? []).filter(
@@ -258,6 +313,7 @@ function Players({ token, onLogout }) {
       </div>
 
       {error && <p className="admin__error" role="alert">{error}</p>}
+      {deletedName && <p className="admin__saved" role="status">Deleted {deletedName}.</p>}
       {!players && !error && <p>Loading players…</p>}
 
       {players && (
@@ -277,6 +333,7 @@ function Players({ token, onLogout }) {
                     <th scope="col" className="is-number">Score</th>
                     <th scope="col" className="is-number">Time</th>
                     <th scope="col">Last played</th>
+                    <th scope="col"><span className="sr-only">Delete</span></th>
                   </tr>
                 </thead>
                 <tbody>
@@ -287,6 +344,11 @@ function Players({ token, onLogout }) {
                       <td className="is-number">{p.score}</td>
                       <td className="is-number">{p.score > 0 ? `${p.timeTaken}s` : "Not finished"}</td>
                       <td>{formatDate(p.updatedAt)}</td>
+                      <td className="admin__delete">
+                        <button type="button" aria-label={`Delete ${p.name}`} onClick={() => setDeleting(p)}>
+                          Delete
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -294,6 +356,16 @@ function Players({ token, onLogout }) {
             </div>
           )}
         </>
+      )}
+
+      {deleting && (
+        <DeleteDialog
+          player={deleting}
+          token={token}
+          onClose={() => setDeleting(null)}
+          onDeleted={removeFromList}
+          onLogout={onLogout}
+        />
       )}
     </main>
   );

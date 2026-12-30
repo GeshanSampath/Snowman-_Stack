@@ -73,10 +73,27 @@
 .admin__tools input { flex: 1 1 240px; max-width: 420px; }
 .admin__count { margin-block: 1.25rem 0.5rem; font-weight: 600; }
 
-.admin__table { overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.admin__table { position: relative; overflow-x: auto; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
 .admin__table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .admin__table :is(th, td) { padding: 0.75rem 1rem 0.65rem; text-align: left; white-space: nowrap; }
 .admin__table td:first-child { max-width: 20rem; overflow: hidden; text-overflow: ellipsis; }
 .admin__table th { font-weight: 700; background: #dbe7f5; }
 .admin__table tbody tr + tr { border-top: 1px solid var(--line); }
 .admin__table .is-number { text-align: right; }
+/* Stays in view while the rest of the table scrolls sideways on a phone */
+.admin__table td.admin__delete { position: sticky; right: 0; padding-block: 0.4rem; text-align: right; background: #fff; }
+.admin .admin__delete button { padding: 0.4rem 0.9rem 0.25rem; color: var(--ribbon-deep); border-color: var(--ribbon-deep); }
+.admin .admin__delete button:hover { color: #fff; background: var(--ribbon-deep); }
+
+.admin__dialog {
+  width: min(26rem, calc(100% - 2rem));
+  margin: auto;
+  padding: 1.5rem;
+  color: var(--night);
+  background: #f8fbff;
+  border-radius: 20px;
+}
+.admin__dialog::backdrop { background: rgb(22 48 95 / 0.6); }
+.admin__dialog h2 { margin-top: 0; overflow-wrap: anywhere; }
+.admin__dialog p { margin-top: 0.6rem; line-height: 1.45; overflow-wrap: anywhere; }
+.admin__dialog div { margin-top: 1.25rem; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.75rem; }
